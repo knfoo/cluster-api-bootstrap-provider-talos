@@ -107,6 +107,28 @@ func TestProcessTemplatesMissingKeyFailsWithItsName(t *testing.T) {
 	assert.NotContains(t, err.Error(), "<no value>")
 }
 
+func TestProcessTemplatesDocumentedFallbackUsesIndex(t *testing.T) {
+	fallback := `zone: {{ or (index . "zone") "default" }}`
+
+	out, err := ProcessTemplates([]string{fallback}, map[string]any{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"zone: default"}, out)
+
+	out, err = ProcessTemplates([]string{fallback}, map[string]any{"zone": "eu-west"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"zone: eu-west"}, out)
+
+	out, err = ProcessTemplates([]string{`rack: {{ or (index .machine "rack") 0 }}`},
+		map[string]any{"machine": map[string]any{"name": "worker-1"}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"rack: 0"}, out)
+
+	_, err = ProcessTemplates([]string{`zone: {{ or .zone "default" }}`}, map[string]any{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "zone")
+	assert.NotContains(t, err.Error(), "<no value>")
+}
+
 func TestProcessTemplatesFallbackWithOr(t *testing.T) {
 	data := map[string]any{"zone": "", "nilValue": nil, "region": "eu-west"}
 

@@ -18,10 +18,12 @@ import (
 // ProcessTemplates renders each strategic patch template with data and returns
 // the patches it produces. Templates are plain Go text/template: the dot is the
 // data map, so a value is read as .key, a list element as
-// index .cluster.clusterNetwork.pods.cidrBlocks 0 and a fallback as
-// or .zone "default". There is no FuncMap, and missingkey=error makes a key that
-// is not in data fail the render with its name instead of writing "<no value>"
-// into the machine configuration.
+// index .cluster.clusterNetwork.pods.cidrBlocks 0 and an optional value as
+// or (index . "zone") "default". There is no FuncMap, and missingkey=error makes
+// a key that is not in data fail the render with its name instead of writing
+// "<no value>" into the machine configuration, so or .zone "default" fails on a
+// missing key before or can use the fallback; index returns the zero value
+// instead, which is why the fallback has to go through it.
 func ProcessTemplates(templates []string, data map[string]any) ([]string, error) {
 	if len(templates) == 0 {
 		return nil, nil
