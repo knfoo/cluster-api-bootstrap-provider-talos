@@ -69,6 +69,26 @@ func TestTalosConfigValidateUpdateAllowsMutableFields(t *testing.T) {
 			spec.StrategicPatches = []string{"- system: hostname: new"}
 			return spec
 		}(),
+		"metadataFrom": func() TalosConfigSpec {
+			spec := baseSpec()
+			spec.MetadataFrom = &MetadataFrom{SecretRef: &MetadataSecretRef{Name: "node-metadata"}}
+			return spec
+		}(),
+		"templateVariables": func() TalosConfigSpec {
+			spec := baseSpec()
+			spec.TemplateVariables = map[string]string{"disk": "nvme0"}
+			return spec
+		}(),
+		"dataSecretKey": func() TalosConfigSpec {
+			spec := baseSpec()
+			spec.DataSecretKey = "userData"
+			return spec
+		}(),
+		"strategicPatches with templates": func() TalosConfigSpec {
+			spec := baseSpec()
+			spec.StrategicPatches = []string{`- network: hostname: {{ .hostname }}`}
+			return spec
+		}(),
 		"no change": baseSpec(),
 	}
 
@@ -159,6 +179,21 @@ func TestTalosConfigValidateUpdateRejectsAnySpecChangeWhenGateDisabled(t *testin
 			spec.Hostname = HostnameSpec{Source: HostnameSourceInfrastructureName}
 			return spec
 		}(),
+		"metadataFrom": func() TalosConfigSpec {
+			spec := baseSpec()
+			spec.MetadataFrom = &MetadataFrom{SecretRef: &MetadataSecretRef{Name: "node-metadata"}}
+			return spec
+		}(),
+		"templateVariables": func() TalosConfigSpec {
+			spec := baseSpec()
+			spec.TemplateVariables = map[string]string{"disk": "nvme0"}
+			return spec
+		}(),
+		"dataSecretKey": func() TalosConfigSpec {
+			spec := baseSpec()
+			spec.DataSecretKey = "userData"
+			return spec
+		}(),
 		"no change": baseSpec(),
 	}
 
@@ -219,81 +254,6 @@ func TestTalosConfigValidateAcceptsMetadataFromWithOneSource(t *testing.T) {
 
 		_, err := obj.ValidateCreate(context.Background(), obj)
 		assert.NoError(t, err, "expected metadataFrom with one source (%s) to be accepted", name)
-	}
-}
-
-// Template rendering fields are mutable: with the InPlaceUpdates gate enabled a change to
-// metadataFrom, templateVariables or dataSecretKey is accepted, like a change to the
-// patches themselves.
-func TestTalosConfigValidateUpdateAllowsTemplateRenderingFields(t *testing.T) {
-	utilfeature.SetFeatureGateDuringTest(t, feature.Gates, feature.InPlaceUpdates, true)
-
-	old := talosConfigWith(baseSpec())
-
-	cases := map[string]TalosConfigSpec{
-		"metadataFrom": func() TalosConfigSpec {
-			spec := baseSpec()
-			spec.MetadataFrom = &MetadataFrom{SecretRef: &MetadataSecretRef{Name: "node-metadata"}}
-			return spec
-		}(),
-		"templateVariables": func() TalosConfigSpec {
-			spec := baseSpec()
-			spec.TemplateVariables = map[string]string{"disk": "nvme0"}
-			return spec
-		}(),
-		"dataSecretKey": func() TalosConfigSpec {
-			spec := baseSpec()
-			spec.DataSecretKey = "userData"
-			return spec
-		}(),
-		"strategicPatches with templates": func() TalosConfigSpec {
-			spec := baseSpec()
-			spec.StrategicPatches = []string{`- network: hostname: {{ .hostname }}`}
-			return spec
-		}(),
-	}
-
-	for name, spec := range cases {
-		newObj := talosConfigWith(spec)
-
-		_, err := newObj.ValidateUpdate(updateContext(), old, newObj)
-
-		assert.NoError(t, err, "expected a change to %s to be accepted", name)
-	}
-}
-
-// Without the gate the whole spec stays immutable, so the rendering fields are rejected too.
-func TestTalosConfigValidateUpdateRejectsTemplateRenderingFieldsWhenGateDisabled(t *testing.T) {
-	utilfeature.SetFeatureGateDuringTest(t, feature.Gates, feature.InPlaceUpdates, false)
-
-	old := talosConfigWith(baseSpec())
-
-	cases := map[string]TalosConfigSpec{
-		"metadataFrom": func() TalosConfigSpec {
-			spec := baseSpec()
-			spec.MetadataFrom = &MetadataFrom{SecretRef: &MetadataSecretRef{Name: "node-metadata"}}
-			return spec
-		}(),
-		"templateVariables": func() TalosConfigSpec {
-			spec := baseSpec()
-			spec.TemplateVariables = map[string]string{"disk": "nvme0"}
-			return spec
-		}(),
-		"dataSecretKey": func() TalosConfigSpec {
-			spec := baseSpec()
-			spec.DataSecretKey = "userData"
-			return spec
-		}(),
-	}
-
-	for name, spec := range cases {
-		newObj := talosConfigWith(spec)
-
-		_, err := newObj.ValidateUpdate(updateContext(), old, newObj)
-
-		assert.Error(t, err, "expected a change to %s to be rejected while the gate is off", name)
-		assert.Contains(t, err.Error(), "immutable", "expected the immutable guard to reject a change to %s while the gate is off", name)
-		assert.True(t, apierrors.IsBadRequest(err), "expected a bad request error for a change to %s while the gate is off", name)
 	}
 }
 
