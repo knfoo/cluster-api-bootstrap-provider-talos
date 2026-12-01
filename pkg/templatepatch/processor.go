@@ -2,10 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-// Package templatepatch renders strategicPatches through Go's text/template
-// engine. The data a template reads is the nested value pkg/machineconfig
-// builds from the metadata secret, the Cluster and the Machine; templates use
-// plain Go syntax and no provider functions.
+// Package templatepatch renders strategicPatches with Go's text/template engine.
 package templatepatch
 
 import (
@@ -15,15 +12,9 @@ import (
 	"text/template"
 )
 
-// ProcessTemplates renders each strategic patch template with data and returns
-// the patches it produces. Templates are plain Go text/template: the dot is the
-// data map, so a value is read as .key, a list element as
-// index .cluster.clusterNetwork.pods.cidrBlocks 0 and an optional value as
-// or (index . "zone") "default". There is no FuncMap, and missingkey=error makes
-// a key that is not in data fail the render with its name instead of writing
-// "<no value>" into the machine configuration, so or .zone "default" fails on a
-// missing key before or can use the fallback; index returns the zero value
-// instead, which is why the fallback has to go through it.
+// ProcessTemplates renders each strategic patch template with data and returns the resulting
+// patches. missingkey=error fails the render when a key is missing from data, so "<no value>"
+// never reaches the machine configuration.
 func ProcessTemplates(templates []string, data map[string]any) ([]string, error) {
 	if len(templates) == 0 {
 		return nil, nil
@@ -55,8 +46,7 @@ func ProcessTemplates(templates []string, data map[string]any) ([]string, error)
 	return results, nil
 }
 
-// templateSnippet returns the first line of a template (truncated to ~60 chars)
-// for use in error messages. Truncation respects UTF-8 rune boundaries.
+// templateSnippet returns the first line of a template, truncated, for error messages.
 func templateSnippet(tmpl string) string {
 	line, _, _ := strings.Cut(tmpl, "\n")
 

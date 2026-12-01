@@ -14,64 +14,43 @@ const (
 	ConfigFinalizer = "talosconfig.bootstrap.cluster.x-k8s.io"
 )
 
-// TalosConfigSpec defines the desired state of TalosConfig.
-//
-// Some fields can be changed in place on an existing Machine; changing any other field requires a
-// Machine rollout.
+// TalosConfigSpec defines the desired state of TalosConfig
 type TalosConfigSpec struct {
-	// Immutable fields: changing any of these requires a Machine rollout.
-
 	// Version of Talos to generate machine configuration for, i.e. v1.0 (patch version may be omitted).
 	// Defaults to the latest supported version if unspecified.
 	// It is recommended to set this field explicitly to avoid unexpected issues during provider upgrades.
-	// Immutable: changing the Talos version requires a Machine rollout.
 	TalosVersion string `json:"talosVersion,omitempty"`
 
 	// Talos machine configuration type to generate: Supported values are:
 	// controlplane, worker, init (deprecated), none (configuration must be then provided in data field).
-	// Immutable: changing it requires a Machine rollout.
 	// +kubebuilder:validation:Enum=controlplane;worker;init;none
 	GenerateType string `json:"generateType"`
 
-	// Set hostname in the machine configuration to some value.
-	// Immutable: the hostname is part of the Machine identity, changing it requires a Machine rollout.
-	Hostname HostnameSpec `json:"hostname,omitempty"`
-
-	// Mutable fields: changes to these fields are applied in place to the Machine configuration.
-
 	// Machine configuration in case generateType=none.
-	// Mutable: applied in place to the Machine configuration.
 	Data string `json:"data,omitempty"`
 
 	// RFC6902 JSON patches to apply to machine configuration.
-	// Mutable: applied in place to the Machine configuration.
 	ConfigPatches []ConfigPatches `json:"configPatches,omitempty"`
 
 	// Talos Linux machine configuration strategic merge patch list.
-	// Mutable: applied in place to the Machine configuration.
 	StrategicPatches []string `json:"strategicPatches,omitempty"`
 
-	// MetadataFrom specifies where to read infrastructure metadata for template
-	// processing. The metadata secret data is read as YAML and keeps its nesting,
-	// so a strategic patch reads a value as .key or .group.key and a list element
-	// as index .group.items 0. When set, StrategicPatches are rendered through Go's
-	// text/template engine with the metadata as the dot, the cluster under .cluster
-	// and the machine under .machine; a key that is not present fails the render
-	// with its name. Plain strings without template syntax pass through unchanged.
-	// Mutable: applied in place to the Machine configuration.
+	// Set hostname in the machine configuration to some value.
+	Hostname HostnameSpec `json:"hostname,omitempty"`
+
+	// MetadataFrom points at the infrastructure metadata the strategic patches are rendered
+	// against. When set, StrategicPatches are rendered as Go text/template templates with
+	// the metadata decoded from the secret as the dot.
 	// +optional
 	MetadataFrom *MetadataFrom `json:"metadataFrom,omitempty"`
 
-	// DataSecretKey overrides the key name in the bootstrap data secret.
-	// Defaults to "value". Set to "userData" for Metal3/BMH compatibility.
-	// Mutable: applied in place to the Machine configuration.
+	// DataSecretKey is the key the bootstrap data is stored under in the bootstrap data secret.
+	// Defaults to "value"; Metal3 users typically set it to "userData".
 	// +optional
 	DataSecretKey string `json:"dataSecretKey,omitempty"`
 
-	// TemplateVariables are inline key-value pairs available in StrategicPatches
-	// as top-level keys, for example {{ .installerImage }}. They override metadata
-	// values of the same name.
-	// Mutable: applied in place to the Machine configuration.
+	// TemplateVariables are inline values available in the strategic patch templates as
+	// top-level keys. They override metadata values of the same name.
 	// +optional
 	TemplateVariables map[string]string `json:"templateVariables,omitempty"`
 
@@ -80,12 +59,12 @@ type TalosConfigSpec struct {
 
 // MetadataFrom specifies where to read infrastructure metadata.
 type MetadataFrom struct {
-	// SecretRef references a specific secret containing metadata.
+	// SecretRef references a secret that holds the metadata.
 	// +optional
 	SecretRef *MetadataSecretRef `json:"secretRef,omitempty"`
 
-	// InfrastructureMachine derives the metadata secret name from the
-	// infrastructure machine reference (Machine.Spec.InfrastructureRef.Name).
+	// InfrastructureMachine derives the metadata secret name from the infrastructure
+	// machine of the Machine the TalosConfig belongs to.
 	// +optional
 	InfrastructureMachine *InfrastructureMachineMetadata `json:"infrastructureMachine,omitempty"`
 }
@@ -94,21 +73,20 @@ type MetadataFrom struct {
 type MetadataSecretRef struct {
 	// Name of the secret in the same namespace as the TalosConfig.
 	Name string `json:"name"`
-	// Key within the secret data containing the metadata. Default: "metaData".
+	// Key within the secret data containing the metadata. Defaults to "metaData".
 	// +optional
 	// +kubebuilder:default="metaData"
 	Key string `json:"key,omitempty"`
 }
 
-// InfrastructureMachineMetadata configures metadata discovery from
-// the infrastructure machine's metadata secret.
+// InfrastructureMachineMetadata describes the metadata secret of the infrastructure machine.
 type InfrastructureMachineMetadata struct {
-	// SecretNameSuffix is appended to the infrastructure machine name
-	// to form the metadata secret name. Default: "-metadata".
+	// SecretNameSuffix is appended to the infrastructure machine name to form the metadata
+	// secret name. Defaults to "-metadata".
 	// +optional
 	// +kubebuilder:default="-metadata"
 	SecretNameSuffix string `json:"secretNameSuffix,omitempty"`
-	// DataKey is the key within the secret data. Default: "metaData".
+	// DataKey is the key within the secret data. Defaults to "metaData".
 	// +optional
 	// +kubebuilder:default="metaData"
 	DataKey string `json:"dataKey,omitempty"`
@@ -146,9 +124,8 @@ type TalosConfigStatus struct {
 	// +kubebuilder:validation:MaxLength=253
 	DataSecretName string `json:"dataSecretName,omitempty"`
 
-	// templatePatchesPending indicates bootstrap data was created without
-	// template patches because metadata was not yet available. The controller
-	// will re-reconcile and update the secret once metadata appears.
+	// templatePatchesPending is set when the bootstrap data secret was created before the
+	// metadata the strategic patches need became available.
 	// +optional
 	TemplatePatchesPending *bool `json:"templatePatchesPending,omitempty"`
 

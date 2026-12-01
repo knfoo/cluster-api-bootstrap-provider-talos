@@ -21,24 +21,15 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// GenerateInput carries everything the machine configuration generation needs.
-// It is a plain value with no client: the secrets bundle, the Kubernetes
-// version and the hostname are resolved by the caller (Metal3/CAPM3 and every
-// other infrastructure provider resolve them from their own objects).
+// GenerateInput carries the values the machine configuration is generated from.
 type GenerateInput struct {
-	// ClusterName is the name of the cluster the machine belongs to.
 	ClusterName string
 
-	// ControlPlaneEndpoint is the Kubernetes API endpoint, including the
-	// scheme, e.g. "https://control-plane.example.com:6443".
+	// ControlPlaneEndpoint is the Kubernetes API endpoint, including the scheme.
 	ControlPlaneEndpoint string
 
-	// KubernetesVersion is the Kubernetes version without the leading "v".
-	// Empty means the Talos machinery default.
 	KubernetesVersion string
 
-	// TalosVersion is the Talos version of the machine configuration, i.e.
-	// "v1.14". Empty means the latest supported version.
 	TalosVersion string
 
 	// SecretsBundle is the cluster's Talos secrets bundle.
@@ -47,22 +38,15 @@ type GenerateInput struct {
 	// GenerateType is the Talos machine type: init, controlplane or worker.
 	GenerateType string
 
-	// Hostname sets a static hostname in the generated configuration when it
-	// is not empty.
 	Hostname string
 
-	// DNSDomain is the cluster service domain. Empty means the default.
 	DNSDomain string
 
-	// PodSubnets and ServiceSubnets are the cluster network CIDRs. Empty means
-	// the Talos defaults.
 	PodSubnets     []string
 	ServiceSubnets []string
 }
 
-// Generate builds the Talos machine configuration for in and returns it
-// together with the standard patches the generator produces (pod/service
-// subnets and the static hostname).
+// Generate builds the Talos machine configuration and the standard patches for it.
 func Generate(in GenerateInput) (string, []string, error) {
 	// Determine what type of node this is.
 	machineType, err := machine.ParseType(in.GenerateType)

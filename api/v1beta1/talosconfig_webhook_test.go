@@ -213,9 +213,7 @@ func TestTalosConfigValidateUpdateRejectsAnySpecChangeWhenGateDisabled(t *testin
 	}
 }
 
-// metadataFrom describes where the template metadata comes from, and it can point at
-// only one source; both sources set is rejected on create and update instead of at
-// reconcile time.
+// metadataFrom can point at only one source; create and update reject both sources set.
 func TestTalosConfigValidateRejectsMetadataFromWithBothSources(t *testing.T) {
 	spec := baseSpec()
 	spec.MetadataFrom = &MetadataFrom{
@@ -257,9 +255,8 @@ func TestTalosConfigValidateAcceptsMetadataFromWithOneSource(t *testing.T) {
 	}
 }
 
-// workerSpec is the TalosConfig of a worker Machine managed by a MachineDeployment: its spec comes
-// from a TalosConfigTemplate, so Cluster API's in-place path rewrites the existing TalosConfig with
-// the spec of a new template instead of rolling the Machine out.
+// workerSpec is the TalosConfig of a worker Machine managed by a MachineDeployment: Cluster API
+// rewrites its spec from a TalosConfigTemplate in place.
 func workerSpec() TalosConfigSpec {
 	return TalosConfigSpec{
 		GenerateType:     "worker",
@@ -281,10 +278,8 @@ func specFromNewTemplate(mut func(*TalosConfigSpec)) TalosConfigSpec {
 }
 
 // Cluster API's MachineDeployment in-place path applies the spec of a new TalosConfigTemplate onto the
-// TalosConfig of a worker Machine while marking it update-in-progress
-// (core/reconcilers/machinedeployment/machinedeployment_canupdatemachineset.go:127-165,
-// 20240807-in-place-updates-implementation-notes.md:245-253). CABPT accepts that rewrite; anything
-// that decides how the machine is generated still needs a rollout.
+// TalosConfig of a worker Machine while marking it update-in-progress. CABPT accepts that rewrite;
+// anything that decides how the machine is generated still needs a rollout.
 func TestTalosConfigValidateUpdateAcceptsWorkerConfigRewrittenByANewTemplate(t *testing.T) {
 	utilfeature.SetFeatureGateDuringTest(t, feature.Gates, feature.InPlaceUpdates, true)
 

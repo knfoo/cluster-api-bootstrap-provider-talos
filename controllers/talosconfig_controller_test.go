@@ -26,7 +26,7 @@ import (
 )
 
 // While a TalosConfig carries the in-place update-in-progress annotation the bootstrap provider
-// must not regenerate the bootstrap data (bootstrap-config.md:364-365).
+// must not regenerate the bootstrap data.
 func TestTalosConfigReconcileSkipsRegenerationDuringInPlaceUpdate(t *testing.T) {
 	ctx := context.Background()
 
@@ -154,7 +154,7 @@ func newTestCluster(name string) *capiv1.Cluster {
 }
 
 // newTestMachine returns a Machine owned by cluster, with an infrastructure reference
-// named infraName (the name CAPM3 uses for its Metal3Data metadata secret).
+// named infraName, the name the metadata secret is derived from.
 func newTestMachine(name, clusterName, infraName string) *capiv1.Machine {
 	return &capiv1.Machine{
 		ObjectMeta: metav1.ObjectMeta{
@@ -256,10 +256,8 @@ func TestTalosConfigReconcileRendersStrategicPatchTemplatesWithVariables(t *test
 	assert.NotContains(t, string(secret.Data["value"]), "{{")
 }
 
-// Phase 1 creates the bootstrap secret (named after the TalosConfig) without data,
-// phase 2 renders the metadata into it under dataSecretKey when the metadata secret
-// appears. This mirrors CAPM3, which creates the Metal3DataClaim only after the
-// bootstrap config is ready.
+// The bootstrap secret named after the TalosConfig is created before the metadata secret
+// exists; the metadata is rendered into it under dataSecretKey once that secret appears.
 func TestTalosConfigReconcileTwoPhaseMetadataBootstrap(t *testing.T) {
 	ctx := context.Background()
 
@@ -404,7 +402,7 @@ func TestTalosConfigReconcilePlainPatchesAreByteIdentical(t *testing.T) {
 }
 
 // The Secret watch maps an infrastructure metadata secret to the TalosConfigs waiting
-// for it, so phase 2 does not depend on the requeue timer.
+// for it, so the metadata render does not depend on the requeue timer.
 func TestMetadataSecretToTalosConfigsEnqueuesPendingConfigs(t *testing.T) {
 	ctx := context.Background()
 
@@ -459,7 +457,7 @@ func newTestMachineSet(name, clusterName string) *capiv1.MachineSet {
 
 // newTestWorkerMachine returns a worker Machine that the MachineDeployment in-place path has moved
 // into newMachineSet. Cluster API marks the Machine with the update-in-progress annotation when it
-// starts the in-place update (core/reconcilers/machine/machine_controller_inplace_update.go:51).
+// starts the in-place update.
 func newTestWorkerMachine(name, clusterName, infraName string, machineSet *capiv1.MachineSet, annotations map[string]string) *capiv1.Machine {
 	machine := newTestMachine(name, clusterName, infraName)
 	machine.Annotations = annotations
@@ -471,10 +469,9 @@ func newTestWorkerMachine(name, clusterName, infraName string, machineSet *capiv
 }
 
 // The MachineDeployment in-place path writes the spec of a new TalosConfigTemplate onto the existing
-// TalosConfig of a worker Machine while the Machine is marked update-in-progress
-// (core/reconcilers/machinedeployment/machinedeployment_rollout_rollingupdate.go:451,
-// 20240807-in-place-updates-implementation-notes.md:245-253). CABPT must not regenerate the bootstrap
-// data of that Machine until the update is done, whichever object carries the annotation.
+// TalosConfig of a worker Machine while the Machine is marked update-in-progress. CABPT must not
+// regenerate the bootstrap data of that Machine until the update is done, whichever object carries
+// the annotation.
 func TestTalosConfigReconcileDoesNotRegenerateBootstrapDataDuringMachineDeploymentInPlaceUpdate(t *testing.T) {
 	ctx := context.Background()
 
@@ -521,8 +518,8 @@ func TestTalosConfigReconcileDoesNotRegenerateBootstrapDataDuringMachineDeployme
 
 			config := newTestTalosConfig("worker-machine", machine, newTemplateSpec)
 			config.Annotations = configAnnotations
-			// Phase 1 already ran: the Machine has bootstrap data, the template patches of the new
-			// template are still pending.
+			// The Machine already has bootstrap data and the new template's patches are still
+			// pending.
 			config.Status.Initialization.DataSecretCreated = ptr.To(true)
 			config.Status.DataSecretName = "worker-machine"
 			config.Status.TemplatePatchesPending = ptr.To(true)

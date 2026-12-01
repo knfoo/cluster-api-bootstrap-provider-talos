@@ -18,31 +18,22 @@ import (
 	"github.com/siderolabs/cluster-api-bootstrap-provider-talos/pkg/templatepatch"
 )
 
-// PatchInput is the patching half of a machine configuration: the RFC6902
-// configPatches, the strategic patches (the user's plus the standard ones the
-// generator produced), and the data the strategic patch templates are rendered
-// with. Like GenerateInput it is a plain value with no client: the caller reads
-// the metadata secret and builds the data with TemplateData.
+// PatchInput is the patching half of a machine configuration.
 type PatchInput struct {
 	// ConfigPatches are RFC6902 JSON patches applied to the machine config.
 	ConfigPatches []bootstrapv1beta1.ConfigPatches
 
-	// StrategicPatches are the user's strategic merge patches, as written in
-	// the TalosConfig.
+	// StrategicPatches are the user's strategic merge patches.
 	StrategicPatches []string
 
 	// StdPatches are the standard strategic patches returned by Generate.
 	StdPatches []string
 
-	// TemplateData is the nested data TemplateData builds from the metadata
-	// secret, the Cluster and the Machine. A nil value means there is no
-	// template context and the patches are applied as written.
+	// TemplateData is the data the strategic patch templates are rendered with.
 	TemplateData map[string]any
 
-	// MetadataPending is true when metadataFrom is configured but the metadata
-	// is not available yet: patches that still contain template expressions are
-	// skipped so the bootstrap data can be written without them, and they are
-	// rendered on the next reconcile.
+	// MetadataPending skips patches containing template expressions until the metadata is
+	// available, so the bootstrap data can be written without them.
 	MetadataPending bool
 }
 
@@ -72,9 +63,7 @@ func ApplyPatches(base string, in PatchInput) (string, error) {
 		data = string(patchedBytes)
 	}
 
-	// Handle strategic merge patches: user patches plus the standard patches
-	// from the generator, rendered through the template engine when template
-	// data exists. Plain strings without template syntax pass through unchanged.
+	// The user's patches plus the standard patches from the generator.
 	strategicPatches := slices.Concat(in.StrategicPatches, in.StdPatches)
 
 	if in.TemplateData != nil && len(strategicPatches) > 0 {
@@ -90,8 +79,7 @@ func ApplyPatches(base string, in PatchInput) (string, error) {
 		patches := make([]configpatcher.Patch, 0, len(strategicPatches))
 
 		for _, strategicPatch := range strategicPatches {
-			// Phase 1 skips patches that still contain unrendered template
-			// expressions: they are not valid YAML. They are applied in Phase 2.
+			// A patch with an unrendered template expression is not valid YAML.
 			if in.MetadataPending && strings.Contains(strategicPatch, "{{") {
 				continue
 			}

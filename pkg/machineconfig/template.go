@@ -13,20 +13,8 @@ import (
 	capiv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// TemplateData builds the data a strategicPatches template is rendered with:
-//
-//   - the metadata secret's data, decoded as YAML into nested maps and lists,
-//     with integers kept as integers;
-//   - the Cluster under .cluster and the Machine under .machine;
-//   - the inline templateVariables as top-level keys, overriding metadata keys of
-//     the same name (cluster and machine are context, not metadata, so variables
-//     cannot replace them).
-//
-// metadata is the raw bytes of the key metadataFrom names in its secret (the
-// metaData key of a CAPM3 Metal3DataTemplate secret by default); cluster may be
-// nil, and machineName and infraRefName are empty for a MachinePool, which has no
-// single machine identity. Templates read a missing key as an error, so callers
-// keep passing a nil data map when there is no metadata context at all.
+// TemplateData returns the data a strategicPatches template is rendered with: the metadata
+// decoded from the metadata secret, the cluster and the machine, and the template variables.
 func TemplateData(metadata []byte, cluster *capiv1.Cluster, machineName, infraRefName string, variables map[string]string) (map[string]any, error) {
 	data, err := decodeMetadata(metadata)
 	if err != nil {
@@ -52,8 +40,7 @@ func TemplateData(metadata []byte, cluster *capiv1.Cluster, machineName, infraRe
 	return data, nil
 }
 
-// decodeMetadata decodes metadata secret data as YAML, keeping the nesting and
-// the number types. Flat "key: value" lines decode to a map the same way.
+// decodeMetadata decodes the metadata secret data as a YAML object.
 func decodeMetadata(raw []byte) (map[string]any, error) {
 	if strings.TrimSpace(string(raw)) == "" {
 		return map[string]any{}, nil
@@ -71,10 +58,7 @@ func decodeMetadata(raw []byte) (map[string]any, error) {
 	return data, nil
 }
 
-// clusterContext nests the cluster values a template can read: .cluster.name,
-// .cluster.namespace, .cluster.controlPlaneEndpoint.host and .port,
-// .cluster.clusterNetwork.pods.cidrBlocks and .services.cidrBlocks,
-// .cluster.clusterNetwork.serviceDomain, .cluster.infrastructureRef.kind and .name.
+// clusterContext returns the cluster values a template can read under .cluster.
 func clusterContext(cluster *capiv1.Cluster) map[string]any {
 	data := map[string]any{
 		"name":      cluster.Name,
@@ -115,8 +99,7 @@ func clusterContext(cluster *capiv1.Cluster) map[string]any {
 	return data
 }
 
-// machineContext nests the machine values a template can read: .machine.name and
-// .machine.infrastructureRef.name. Both are empty for a MachinePool.
+// machineContext returns the machine values a template can read under .machine.
 func machineContext(machineName, infraRefName string) map[string]any {
 	data := map[string]any{}
 

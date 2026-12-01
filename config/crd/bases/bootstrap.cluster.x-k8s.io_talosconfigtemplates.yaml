@@ -190,16 +190,10 @@ spec:
                 description: TalosConfigTemplateResource defines the Template structure
                 properties:
                   spec:
-                    description: |-
-                      TalosConfigSpec defines the desired state of TalosConfig.
-
-                      Some fields can be changed in place on an existing Machine; changing any other field requires a
-                      Machine rollout.
+                    description: TalosConfigSpec defines the desired state of TalosConfig
                     properties:
                       configPatches:
-                        description: |-
-                          RFC6902 JSON patches to apply to machine configuration.
-                          Mutable: applied in place to the Machine configuration.
+                        description: RFC6902 JSON patches to apply to machine configuration.
                         items:
                           properties:
                             op:
@@ -214,21 +208,17 @@ spec:
                           type: object
                         type: array
                       data:
-                        description: |-
-                          Machine configuration in case generateType=none.
-                          Mutable: applied in place to the Machine configuration.
+                        description: Machine configuration in case generateType=none.
                         type: string
                       dataSecretKey:
                         description: |-
-                          DataSecretKey overrides the key name in the bootstrap data secret.
-                          Defaults to "value". Set to "userData" for Metal3/BMH compatibility.
-                          Mutable: applied in place to the Machine configuration.
+                          DataSecretKey is the key the bootstrap data is stored under in the bootstrap data secret.
+                          Defaults to "value"; Metal3 users typically set it to "userData".
                         type: string
                       generateType:
                         description: |-
                           Talos machine configuration type to generate: Supported values are:
                           controlplane, worker, init (deprecated), none (configuration must be then provided in data field).
-                          Immutable: changing it requires a Machine rollout.
                         enum:
                         - controlplane
                         - worker
@@ -236,9 +226,8 @@ spec:
                         - none
                         type: string
                       hostname:
-                        description: |-
-                          Set hostname in the machine configuration to some value.
-                          Immutable: the hostname is part of the Machine identity, changing it requires a Machine rollout.
+                        description: Set hostname in the machine configuration to
+                          some value.
                         properties:
                           source:
                             description: |-
@@ -251,40 +240,35 @@ spec:
                         type: object
                       metadataFrom:
                         description: |-
-                          MetadataFrom specifies where to read infrastructure metadata for template
-                          processing. The metadata secret data is read as YAML and keeps its nesting,
-                          so a strategic patch reads a value as .key or .group.key and a list element
-                          as index .group.items 0. When set, StrategicPatches are rendered through Go's
-                          text/template engine with the metadata as the dot, the cluster under .cluster
-                          and the machine under .machine; a key that is not present fails the render
-                          with its name. Plain strings without template syntax pass through unchanged.
-                          Mutable: applied in place to the Machine configuration.
+                          MetadataFrom points at the infrastructure metadata the strategic patches are rendered
+                          against. When set, StrategicPatches are rendered as Go text/template templates with
+                          the metadata decoded from the secret as the dot.
                         properties:
                           infrastructureMachine:
                             description: |-
-                              InfrastructureMachine derives the metadata secret name from the
-                              infrastructure machine reference (Machine.Spec.InfrastructureRef.Name).
+                              InfrastructureMachine derives the metadata secret name from the infrastructure
+                              machine of the Machine the TalosConfig belongs to.
                             properties:
                               dataKey:
                                 default: metaData
-                                description: 'DataKey is the key within the secret
-                                  data. Default: "metaData".'
+                                description: DataKey is the key within the secret
+                                  data. Defaults to "metaData".
                                 type: string
                               secretNameSuffix:
                                 default: -metadata
                                 description: |-
-                                  SecretNameSuffix is appended to the infrastructure machine name
-                                  to form the metadata secret name. Default: "-metadata".
+                                  SecretNameSuffix is appended to the infrastructure machine name to form the metadata
+                                  secret name. Defaults to "-metadata".
                                 type: string
                             type: object
                           secretRef:
-                            description: SecretRef references a specific secret containing
-                              metadata.
+                            description: SecretRef references a secret that holds
+                              the metadata.
                             properties:
                               key:
                                 default: metaData
-                                description: 'Key within the secret data containing
-                                  the metadata. Default: "metaData".'
+                                description: Key within the secret data containing
+                                  the metadata. Defaults to "metaData".
                                 type: string
                               name:
                                 description: Name of the secret in the same namespace
@@ -295,9 +279,8 @@ spec:
                             type: object
                         type: object
                       strategicPatches:
-                        description: |-
-                          Talos Linux machine configuration strategic merge patch list.
-                          Mutable: applied in place to the Machine configuration.
+                        description: Talos Linux machine configuration strategic merge
+                          patch list.
                         items:
                           type: string
                         type: array
@@ -306,16 +289,13 @@ spec:
                           Version of Talos to generate machine configuration for, i.e. v1.0 (patch version may be omitted).
                           Defaults to the latest supported version if unspecified.
                           It is recommended to set this field explicitly to avoid unexpected issues during provider upgrades.
-                          Immutable: changing the Talos version requires a Machine rollout.
                         type: string
                       templateVariables:
                         additionalProperties:
                           type: string
                         description: |-
-                          TemplateVariables are inline key-value pairs available in StrategicPatches
-                          as top-level keys, for example {{ .installerImage }}. They override metadata
-                          values of the same name.
-                          Mutable: applied in place to the Machine configuration.
+                          TemplateVariables are inline values available in the strategic patch templates as
+                          top-level keys. They override metadata values of the same name.
                         type: object
                     required:
                     - generateType

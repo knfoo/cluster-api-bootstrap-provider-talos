@@ -49,18 +49,14 @@ func (r *TalosConfig) ValidateUpdate(ctx context.Context, oldObj *TalosConfig, n
 		return nil, r.validate()
 	}
 
-	// The relaxed immutability check is only in effect while the InPlaceUpdates feature gate is
-	// enabled (alpha, off by default). Without the gate no controller performs in-place updates, so
-	// the whole spec stays immutable, exactly as before. Cluster API gates its in-place
-	// update code the same way.
+	// The relaxed immutability check is in effect only while the InPlaceUpdates feature gate
+	// is enabled, otherwise the spec stays fully immutable.
 	if !feature.Gates.Enabled(feature.InPlaceUpdates) {
 		return nil, apierrors.NewBadRequest("TalosConfig.Spec is immutable")
 	}
 
-	// In-place updates: only the machine-config content (data, configPatches, strategicPatches)
-	// may change. Everything else in the spec is immutable and needs a rollout.
-	// The classification follows the CAPI bootstrap contract and KCP's CanUpdateMachine, which
-	// patches only the bootstrap config fields that do not decide how the machine is generated.
+	// Only the machine-config content (data, configPatches, strategicPatches) can be changed
+	// in place, everything else in the spec requires a rollout.
 	if err := r.validateImmutableFields(old); err != nil {
 		return nil, err
 	}
@@ -73,9 +69,7 @@ func (r *TalosConfig) ValidateDelete(ctx context.Context, obj *TalosConfig) (adm
 	return nil, nil
 }
 
-// validateImmutableFields rejects a spec change that touches an immutable field.
-// Mutable fields (data, configPatches, strategicPatches) are allowed to change: the update
-// extension reconciles them on the running machine.
+// validateImmutableFields rejects changes to fields that require a machine rollout.
 func (r *TalosConfig) validateImmutableFields(old *TalosConfig) error {
 	var allErrs field.ErrorList
 	spec := field.NewPath("spec")
@@ -119,9 +113,7 @@ func (r *TalosConfig) validate() error {
 		)
 	}
 
-	// metadataFrom can point at only one metadata source. The same rule is enforced
-	// when the reconciler resolves the metadata (controllers/talosconfig_controller.go),
-	// so rejecting it here fails bad specs at admission instead of at reconcile.
+	// metadataFrom accepts only one metadata source.
 	if r.Spec.MetadataFrom != nil && r.Spec.MetadataFrom.SecretRef != nil && r.Spec.MetadataFrom.InfrastructureMachine != nil {
 		allErrs = append(allErrs,
 			field.Invalid(field.NewPath("spec").Child("metadataFrom"), r.Spec.MetadataFrom,

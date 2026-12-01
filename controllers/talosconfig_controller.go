@@ -105,11 +105,8 @@ func (r *TalosConfigReconciler) SetupWithManager(ctx context.Context, mgr ctrl.M
 		),
 	)
 
-	// Watch Secrets so that Phase 2 (rendering the strategic patches that read
-	// infrastructure metadata) starts as soon as the metadata secret appears,
-	// instead of waiting for the fallback requeue. Metal3/CAPM3 creates the
-	// Metal3DataClaim - and therefore the metadata secret - only after the
-	// bootstrap config is ready, so this watch is what wins that race.
+	// Watch Secrets so a TalosConfig with pending template patches is reconciled as soon as its
+	// metadata secret appears.
 	b = b.Watches(
 		&corev1.Secret{},
 		handler.EnqueueRequestsFromMapFunc(r.MetadataSecretToTalosConfigs),
@@ -129,16 +126,15 @@ func (r *TalosConfigReconciler) SetupWithManager(ctx context.Context, mgr ctrl.M
 
 }
 
-// MetadataSecretToTalosConfigs maps a metadata Secret to the TalosConfigs that may
-// need Phase 2 reconciliation.
+// MetadataSecretToTalosConfigs maps a metadata Secret to the TalosConfigs with pending template
+// patches.
 func (r *TalosConfigReconciler) MetadataSecretToTalosConfigs(ctx context.Context, o client.Object) []ctrl.Request {
 	secret, ok := o.(*corev1.Secret)
 	if !ok {
 		return nil
 	}
 
-	// Only secrets that look like infrastructure metadata secrets (Metal3Data /
-	// CAPM3 Metal3DataTemplate metadata) can trigger Phase 2.
+	// Only infrastructure metadata secrets are relevant.
 	if secret.Type != "" && secret.Type != "infrastructure.cluster.x-k8s.io/secret" && secret.Type != "Opaque" {
 		return nil
 	}
@@ -158,8 +154,6 @@ func (r *TalosConfigReconciler) MetadataSecretToTalosConfigs(ctx context.Context
 			continue
 		}
 
-		// Enqueue configs with pending template patches, and configs whose bootstrap
-		// secret was created without the configured dataSecretKey (self-healing).
 		if ptr.Deref(talosConfig.Status.TemplatePatchesPending, false) ||
 			(ptr.Deref(talosConfig.Status.Initialization.DataSecretCreated, false) && talosConfig.Spec.DataSecretKey != "") {
 			requests = append(requests, ctrl.Request{
@@ -301,8 +295,7 @@ func (r *TalosConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if ptr.Deref(config.Status.Initialization.DataSecretCreated, false) {
 		needsPhase2 := ptr.Deref(config.Status.TemplatePatchesPending, false)
 
-		// Self-healing: templatePatchesPending can be dropped by a CRD without the
-		// field or by a status restore, so check the bootstrap secret for dataSecretKey.
+		// The status flag can be lost, so check the bootstrap secret for dataSecretKey as well.
 		if !needsPhase2 && config.Spec.MetadataFrom != nil && config.Spec.DataSecretKey != "" && config.Status.DataSecretName != "" {
 			secret, fetchErr := r.fetchSecret(ctx, config, config.Status.DataSecretName)
 			if fetchErr == nil {
@@ -313,9 +306,7 @@ func (r *TalosConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			}
 		}
 
-		// Pending template patches must not be rendered while the Machine is being updated in
-		// place: rewriting the bootstrap data of a machine that is already running would be
-		// picked up by nothing, and it races with the update extension.
+		// Bootstrap data of a machine being updated in place is not rewritten.
 		if needsPhase2 && inPlaceUpdateInProgress(config, owner) {
 			log.Info("TalosConfig is being updated in place, not re-rendering the bootstrap data")
 
@@ -361,8 +352,7 @@ func (r *TalosConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			return ctrl.Result{}, err
 		}
 
-		// Template patches are pending: re-reconcile so they can be applied now
-		// that the metadata may be available.
+		// Re-reconcile to apply the template patches, the metadata may be available now.
 		log.Info("re-reconciling to apply pending template patches")
 	}
 
@@ -403,8 +393,7 @@ func (r *TalosConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, nil
 	}
 
-	// In-place updates: while the update extension is updating the Machine in place, the
-	// bootstrap provider must not regenerate the bootstrap data for the changed TalosConfig.
+	// The bootstrap data of a Machine being updated in place is not regenerated.
 	if inPlaceUpdateInProgress(config, owner) {
 		log.Info("TalosConfig is being updated in place, not regenerating the bootstrap data")
 
@@ -442,37 +431,25 @@ func (r *TalosConfigReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	})
 
 	if metadataPending {
-		// Phase 1: the bootstrap secret exists (so the Machine becomes bootstrap
-		// ready and the infrastructure provider can progress), but the patches that
-		// read metadata are not rendered yet. Requeue as a safety net; the Secret
-		// watch normally triggers Phase 2 as soon as the metadata secret appears.
-		log.Info("metadata not yet available, bootstrap secret created without the rendered template patches (Phase 1)")
+		// The metadata is not available yet, requeue until it is.
+		log.Info("metadata not yet available, bootstrap secret created without the rendered template patches")
 
 		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
 	}
 
-	// Phase 2 complete, or single phase: metadataFrom is unset or the metadata is
-	// available, so every strategic patch is applied.
 	return ctrl.Result{}, nil
 }
 
-// inPlaceUpdateInProgress reports whether Cluster API has marked this TalosConfig, or the Machine
-// owning it, as being updated in place. Cluster API tracks the update on the Machine, the
-// InfraMachine and the bootstrap config separately: the Machine controller reads the annotation
-// off the Machine and waits for it on the bootstrap config before calling UpdateMachine.
-// Checking the owner as well as the TalosConfig keeps the bootstrap provider from regenerating
-// bootstrap data for a worker Machine that the MachineSet controller has already moved to a new
-// MachineSet and is updating in place.
+// inPlaceUpdateInProgress reports whether Cluster API is updating this TalosConfig, or the
+// Machine owning it, in place.
 func inPlaceUpdateInProgress(config *bootstrapv1beta1.TalosConfig, owner *ConfigOwner) bool {
 	return annotations.HasWithPrefix(capiv1.UpdateInProgressAnnotation, config.GetAnnotations()) ||
 		(owner != nil && annotations.HasWithPrefix(capiv1.UpdateInProgressAnnotation, owner.GetAnnotations()))
 }
 
-// reconcileGenerate generates the Talos machine configuration and writes the
-// bootstrap data secret. It returns metadataPending=true when metadataFrom is
-// configured but the metadata secret does not exist yet: in that case the
-// bootstrap data is written without the template patches (Phase 1) and the
-// caller requeues so Phase 2 can render them once the metadata appears.
+// reconcileGenerate generates the Talos machine configuration and writes the bootstrap data
+// secret. It reports metadataPending when metadataFrom is set but the metadata secret does not
+// exist yet, in which case the bootstrap data is written without the template patches.
 func (r *TalosConfigReconciler) reconcileGenerate(ctx context.Context, tcScope *TalosConfigScope) (metadataPending bool, retErr error) {
 	var (
 		bootstrapData string
@@ -482,10 +459,8 @@ func (r *TalosConfigReconciler) reconcileGenerate(ctx context.Context, tcScope *
 
 	config := tcScope.Config
 
-	// The config owner is a Machine or a MachinePool: its infrastructure reference
-	// names the metadata secret of metadataFrom, its kind decides the Talos shebang,
-	// and its version and name feed the generated configuration. A version written
-	// "vX.Y.Z" loses the leading "v"; TrimPrefix leaves it when it is absent.
+	// The config owner is a Machine or a MachinePool: its infrastructure reference names the
+	// metadata secret and its kind decides the Talos shebang.
 	infraRefName, infraKind, machineName, hostname := "", "", "", ""
 	k8sVersion := constants.DefaultKubernetesVersion
 
@@ -514,7 +489,6 @@ func (r *TalosConfigReconciler) reconcileGenerate(ctx context.Context, tcScope *
 			k8sVersion = strings.TrimPrefix(machineObj.Spec.Version, "v")
 		}
 
-		// A MachinePool has no single machine identity, so hostname stays empty.
 		if config.Spec.Hostname.Source == bootstrapv1beta1.HostnameSourceMachineName {
 			hostname = tcScope.ConfigOwner.GetName()
 		} else if config.Spec.Hostname.Source == bootstrapv1beta1.HostnameSourceInfrastructureName {
@@ -538,9 +512,7 @@ func (r *TalosConfigReconciler) reconcileGenerate(ctx context.Context, tcScope *
 
 		bootstrapData = userBundle.BootstrapData
 
-	// Generate configs on the fly. The generation itself lives in
-	// pkg/machineconfig so the bootstrap controller and the in-place update
-	// extension share one implementation.
+	// Generate configs on the fly.
 	case machineType != machine.TypeUnknown:
 		bootstrapData, stdPatches, err = r.generateConfigs(ctx, tcScope, k8sVersion, hostname)
 		if err != nil {
@@ -556,10 +528,8 @@ func (r *TalosConfigReconciler) reconcileGenerate(ctx context.Context, tcScope *
 		return false, fmt.Errorf("resolving metadata: %w", err)
 	}
 
-	// Apply the RFC6902 configPatches and the strategic patches (the user's plus
-	// the standard patches from the generator), rendering the templates that
-	// read the metadata. This is pkg/machineconfig's job, so the controller and
-	// the in-place extension patch a config the same way.
+	// Apply the RFC6902 configPatches and the strategic patches, rendering the templates that
+	// read the metadata.
 	bootstrapData, err = machineconfig.ApplyPatches(bootstrapData, machineconfig.PatchInput{
 		ConfigPatches:    config.Spec.ConfigPatches,
 		StrategicPatches: config.Spec.StrategicPatches,
@@ -595,12 +565,8 @@ func (r *TalosConfigReconciler) reconcileDelete(config *bootstrapv1beta1.TalosCo
 	return ctrl.Result{}, nil
 }
 
-// resolveTemplateData builds the data the strategic patch templates of metadataFrom
-// render with: the metadata read from the secret machineconfig.MetadataSecret names,
-// the cluster and the machine, with the inline templateVariables on top. It reports
-// whether the metadata is only temporarily missing: Metal3/CAPM3 creates its metadata
-// claim after the bootstrap data exists, so the bootstrap secret is written without
-// the template patches (Phase 1) and they are rendered when the secret appears (Phase 2).
+// resolveTemplateData returns the data the strategic patch templates of metadataFrom render
+// with, and reports whether the metadata is only temporarily missing.
 func (r *TalosConfigReconciler) resolveTemplateData(ctx context.Context, scope *TalosConfigScope, machineName, infraRefName string) (map[string]any, bool, error) {
 	if scope.Config.Spec.MetadataFrom == nil && len(scope.Config.Spec.TemplateVariables) == 0 {
 		return nil, false, nil
@@ -685,10 +651,8 @@ func (r *TalosConfigReconciler) userConfigs(ctx context.Context, scope *TalosCon
 	return retBundle, nil
 }
 
-// generateConfigs resolves the parts of the generation that touch the API
-// server (the secrets bundle and the Kubernetes CA secret) and delegates the
-// machine-config generation itself to pkg/machineconfig. It returns the generated
-// configuration and the standard patches the generator produced.
+// generateConfigs loads the secrets bundle and the Kubernetes CA secret and generates the
+// machine configuration with pkg/machineconfig.
 func (r *TalosConfigReconciler) generateConfigs(ctx context.Context, scope *TalosConfigScope, k8sVersion, hostname string) (string, []string, error) {
 	versionContract, err := machineconfig.VersionContract(scope.Config.Spec.TalosVersion)
 	if err != nil {

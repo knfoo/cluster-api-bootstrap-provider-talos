@@ -167,16 +167,8 @@ func (r *TalosConfigReconciler) writeK8sCASecret(ctx context.Context, scope *Tal
 
 // writeBootstrapData creates or updates the bootstrap data secret.
 //
-// Configs that read infrastructure metadata (metadataFrom) are named after the
-// TalosConfig and use dataSecretKey (default "value"): Machine.Spec.Bootstrap.ConfigRef.Name
-// resolves to the same secret, which is what CAPM3 falls back to before
-// Machine.Spec.Bootstrap.DataSecretName is set. Configs without metadataFrom
-// keep the owner-based name and the "value" key, so existing clusters see no change.
-//
-// With metadataPending (Phase 1) the secret is created with no data keys, so the
-// Machine becomes bootstrap ready and the infrastructure provider can create its
-// metadata claim, while the BareMetalHost has nothing to provision with yet. In
-// Phase 2 the existing secret is updated with the fully rendered config.
+// Configs that read infrastructure metadata are named after the TalosConfig and store the data
+// under dataSecretKey. Configs without metadataFrom keep the owner-based name and the "value" key.
 func (r *TalosConfigReconciler) writeBootstrapData(ctx context.Context, scope *TalosConfigScope, data []byte, metadataPending bool) (string, error) {
 	dataSecretName := scope.ConfigOwner.GetName() + "-bootstrap-data"
 	secretKey := "value"
@@ -194,12 +186,11 @@ func (r *TalosConfigReconciler) writeBootstrapData(ctx context.Context, scope *T
 	existing, err := r.fetchSecret(ctx, scope.Config, dataSecretName)
 	if err == nil {
 		if metadataPending {
-			// Phase 1 already ran on an earlier reconcile and metadata is still
-			// unavailable: nothing to update.
+			// Metadata is still unavailable, there is nothing to update.
 			return dataSecretName, nil
 		}
 
-		// Phase 2 (or single phase): write the complete config under dataSecretKey.
+		// Write the complete config under dataSecretKey.
 		existing.Data = map[string][]byte{
 			secretKey: data,
 		}
@@ -215,7 +206,7 @@ func (r *TalosConfigReconciler) writeBootstrapData(ctx context.Context, scope *T
 
 	secretData := map[string][]byte{}
 	if metadataPending {
-		r.Log.Info("creating empty bootstrap secret (Phase 1, no data keys)", "secret", dataSecretName)
+		r.Log.Info("metadata is not available yet, creating bootstrap secret without data", "secret", dataSecretName)
 	} else {
 		secretData[secretKey] = data
 	}

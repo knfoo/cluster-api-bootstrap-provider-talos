@@ -38,10 +38,9 @@ func templateUpdateContext(dryRun bool) context.Context {
 }
 
 // A TalosConfigTemplate is a template: Cluster API creates a new one per change and moves the worker
-// Machines of a MachineDeployment to the MachineSet that references it
-// (core/reconcilers/machinedeployment/machinedeployment_rollout_rollingupdate.go:399-468). Editing the
-// spec of an existing template would make the in-place decision of the rollout planner compare a
-// template against itself, so it stays rejected.
+// Machines of a MachineDeployment to the MachineSet that references it. Editing the spec of an
+// existing template would make the in-place decision of the rollout planner compare a template
+// against itself, so it stays rejected.
 func TestTalosConfigTemplateValidateUpdateRejectsSpecChangeOfAnExistingTemplate(t *testing.T) {
 	old := talosConfigTemplateWith(workerSpec())
 	updated := talosConfigTemplateWith(func() TalosConfigSpec {
@@ -86,9 +85,8 @@ func TestTalosConfigTemplateValidateUpdateAcceptsAnUnchangedTemplate(t *testing.
 	assert.NoError(t, err, "expected an unchanged TalosConfigTemplate to be accepted")
 }
 
-// The topology controller dry-run-applies objects when it computes the MachineSet of a new template
-// (core/reconcilers/machinedeployment/machinedeployment_canupdatemachineset.go:127-165), so the
-// immutability check must not fail that request.
+// The topology controller dry-run-applies objects when it computes the MachineSet of a new template,
+// so the immutability check must not fail that request.
 func TestTalosConfigTemplateValidateUpdateAllowsTopologyDryRun(t *testing.T) {
 	old := talosConfigTemplateWith(workerSpec())
 	updated := talosConfigTemplateWith(func() TalosConfigSpec {
