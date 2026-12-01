@@ -120,6 +120,11 @@ Fields available in the `TalosConfigTemplate` (and `TalosConfig`) resources:
 - `data` (only for `generateType: none`): user-supplied machine configuration.
 - `hostname` (optional): configure hostname in the generate machine configuration:
   - `source` (`MachineName`): set the hostname in the generated machine configuration to the `Machine` name (not supported with `MachinePool` deployments)
+- `metadataFrom` (optional): infrastructure metadata the `strategicPatches` templates are rendered against (see below):
+  - `secretRef`: `name` of a secret in the machine's namespace, `key` holding the metadata (default `metaData`)
+  - `infrastructureMachine`: the metadata secret of the `Machine`'s infrastructure reference, named `<infrastructureRef-name><secretNameSuffix>` (default suffix `-metadata`), metadata under `dataKey` (default `metaData`). This is the per-machine metadata secret the Metal3 infrastructure provider (CAPM3) creates for a `Metal3DataTemplate`.
+- `templateVariables` (optional): inline key/value pairs merged into the template data as top-level keys, taking precedence over metadata values with the same key
+- `dataSecretKey` (optional): with `metadataFrom`, the key the rendered machine configuration is stored under in the bootstrap data secret, `value` by default. Metal3's `BareMetalHost` reads its bootstrap data from `userData`.
 
 ### Generated Machine Configuration
 
@@ -177,6 +182,57 @@ spec:
       kind: KubeFlannelCNIConfig
       $patch: delete
 ```
+
+### Template Rendering in Configuration Patches
+
+`strategicPatches` are rendered with Go's `text/template` engine when `metadataFrom` or `templateVariables` is set.
+A patch without a template expression is applied unchanged, so a configuration that sets neither field is unaffected.
+
+The data a patch template renders with is:
+
+- the metadata object decoded from the metadata secret, read with its own keys: `{{ .hostname }}`, `{{ index .network.internal 0 }}`
+- `cluster`: the Cluster name and namespace, its `controlPlaneEndpoint` host and port, `clusterNetwork` with the pod and service CIDR blocks and the service domain, and the `infrastructureRef` kind and name: `{{ .cluster.name }}`
+- `machine`: the `Machine` name and its infrastructure reference name (not set for `MachinePool` owners): `{{ .machine.name }}`
+- the `templateVariables` as top-level keys
+
+Keys are matched exactly and templates run with `missingkey=error`, so a key missing from the metadata fails reconciliation
+rather than rendering an empty value into the machine configuration. An optional value is read with `index` and `or`:
+
+```yaml
+spec:
+  generateType: worker
+  talosVersion: v1.14
+  metadataFrom:
+    infrastructureMachine: {}
+  templateVariables:
+    rack: rack-3
+  strategicPatches:
+    - |
+      apiVersion: v1alpha1
+      kind: HostnameConfig
+      hostname: {{ .hostname }}
+    - |
+      apiVersion: v1alpha1
+      kind: KubeNodeConfig
+      labels:
+        rack: {{ .rack }}
+    - |
+      apiVersion: v1alpha1
+      kind: KubeletConfig
+      config:
+        maxPods: {{ or (index . "maxPods") 110 }}
+```
+
+The metadata of an infrastructure machine is published by the infrastructure provider. On bare metal, Metal3 (CAPM3)
+writes per-machine metadata from a `Metal3DataTemplate` into the `<infrastructureRef-name>-metadata` secret, which
+`metadataFrom.infrastructureMachine` reads with the defaults above.
+
+When the metadata secret does not exist yet, CABPT creates the bootstrap data secret with no data, sets
+`templatePatchesPending: true` on the `TalosConfig` status and retries until the metadata is available. The provider
+watches metadata secrets in the namespace, so reconciliation resumes as soon as the metadata secret appears and the
+rendered machine configuration is written under `dataSecretKey`. A `TalosConfig` with `metadataFrom` names its bootstrap
+data secret after the `TalosConfig`, which is the name infrastructure providers such as CAPM3 use while
+`Machine.spec.bootstrap.dataSecretName` is unset.
 
 ### Retrieving `talosconfig`
 
